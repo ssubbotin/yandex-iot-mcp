@@ -9,8 +9,9 @@ inspect and control devices connected to Yandex Smart Home / Alice.
 
 | Tool | Description |
 | --- | --- |
-| `list_devices` | All devices with rooms, types, capabilities and sensor values |
-| `list_groups` | Device groups from the Yandex Home app |
+| `list_households` | Households (homes) of the account |
+| `list_devices` | All devices with rooms, types, capabilities and sensor values; optional `household` filter (name or ID) |
+| `list_groups` | Device groups from the Yandex Home app; optional `household` filter |
 | `get_device` | Full state of one device, including online/offline |
 | `turn_on` / `turn_off` | On/off for sockets, lights, switches |
 | `power_cycle` | Off → wait N seconds → on. Hard-reset gear plugged into a smart socket |

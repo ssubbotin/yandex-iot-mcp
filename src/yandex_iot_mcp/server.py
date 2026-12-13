@@ -57,6 +57,31 @@ def _check_id(kind: str, value: str) -> str:
     return value
 
 
+def _household_filter(
+    households: dict[str, str], household: str
+) -> set[str] | None:
+    """Resolve a household name or ID to the set of matching IDs.
+
+    Returns None when no filter was requested (empty string).
+    """
+    if household == "":
+        return None
+    if household in households:
+        return {household}
+    wanted = {hid for hid, name in households.items() if name == household}
+    if not wanted:
+        raise YandexIotError(
+            f"unknown household {household!r}; known: "
+            f"{sorted(households.values())}"
+        )
+    if len(wanted) > 1:
+        raise YandexIotError(
+            f"household name {household!r} is ambiguous; use one of the "
+            f"IDs {sorted(wanted)} (see list_households)"
+        )
+    return wanted
+
+
 async def _request(method: str, path: str, body: dict | None = None) -> dict:
     headers = {"Authorization": f"Bearer {_token()}"}
     try:
@@ -157,18 +182,26 @@ async def _device_action(
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def list_devices() -> str:
-    """List all Smart Home devices: IDs, names, rooms, capabilities, sensors.
+async def list_devices(
+    household: Annotated[
+        str,
+        Field(description="Only this household (name or ID); empty: all"),
+    ] = "",
+) -> str:
+    """List Smart Home devices: IDs, names, rooms, capabilities, sensors.
 
     Device IDs returned here are what every other tool takes as device_id.
     Online/offline status is not included; use get_device for that.
+    household: household name or ID (see list_households); empty for all.
     """
     info = await _request("GET", "/user/info")
     rooms = {r["id"]: r["name"] for r in info.get("rooms", [])}
     households = {h["id"]: h["name"] for h in info.get("households", [])}
+    wanted = _household_filter(households, household)
     devices = [
         _summarize_device(d, rooms, households)
         for d in info.get("devices", [])
+        if wanted is None or d.get("household_id") in wanted
     ]
     return json.dumps(devices, ensure_ascii=False, indent=2)
 
@@ -185,10 +218,40 @@ async def get_device(device_id: str) -> str:
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def list_groups() -> str:
-    """List device groups (as configured in the Yandex Home app)."""
+async def list_groups(
+    household: Annotated[
+        str,
+        Field(description="Only this household (name or ID); empty: all"),
+    ] = "",
+) -> str:
+    """List device groups (as configured in the Yandex Home app).
+
+    household: household name or ID (see list_households); empty for all.
+    """
     info = await _request("GET", "/user/info")
-    return json.dumps(info.get("groups", []), ensure_ascii=False, indent=2)
+    households = {h["id"]: h["name"] for h in info.get("households", [])}
+    wanted = _household_filter(households, household)
+    groups = [
+        g
+        for g in info.get("groups", [])
+        if wanted is None or g.get("household_id") in wanted
+    ]
+    return json.dumps(groups, ensure_ascii=False, indent=2)
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def list_households() -> str:
+    """List households (homes) of the account: IDs and names.
+
+    Use a name or ID as the household filter of list_devices and
+    list_groups when the account has more than one home.
+    """
+    info = await _request("GET", "/user/info")
+    households = [
+        {"id": h.get("id"), "name": h.get("name")}
+        for h in info.get("households", [])
+    ]
+    return json.dumps(households, ensure_ascii=False, indent=2)
 
 
 @mcp.tool(annotations=MUTATING)

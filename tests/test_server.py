@@ -7,6 +7,11 @@ from httpx import Response
 
 from yandex_iot_mcp import server
 
+try:
+    from mcp.server.mcpserver.exceptions import ToolError
+except ImportError:  # mcp 1.x
+    from mcp.server.fastmcp.exceptions import ToolError
+
 API = server.API_BASE
 
 
@@ -105,6 +110,66 @@ async def test_list_groups():
     )
     result = json.loads(await server.list_groups())
     assert result[0]["id"] == "grp-1"
+
+
+def _two_households():
+    info = json.loads(json.dumps(USER_INFO))
+    info["households"].append({"id": "hh-2", "name": "Dacha"})
+    other = json.loads(json.dumps(info["devices"][0]))
+    other.update(id="dev-2", household_id="hh-2")
+    info["devices"].append(other)
+    info["groups"][0]["household_id"] = "hh-1"
+    info["groups"].append(
+        {"id": "grp-2", "name": "Lights", "household_id": "hh-2"}
+    )
+    return info
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_list_households():
+    respx.get(f"{API}/user/info").mock(
+        return_value=Response(200, json=_two_households())
+    )
+    result = json.loads(await server.list_households())
+    assert result == [
+        {"id": "hh-1", "name": "Home"},
+        {"id": "hh-2", "name": "Dacha"},
+    ]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_list_devices_filters_by_household_name_or_id():
+    respx.get(f"{API}/user/info").mock(
+        return_value=Response(200, json=_two_households())
+    )
+    by_name = json.loads(await server.list_devices(household="Dacha"))
+    assert [d["id"] for d in by_name] == ["dev-2"]
+    by_id = json.loads(await server.list_devices(household="hh-1"))
+    assert [d["id"] for d in by_id] == ["dev-1"]
+    everything = json.loads(await server.list_devices())
+    assert [d["id"] for d in everything] == ["dev-1", "dev-2"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_list_groups_filters_by_household():
+    respx.get(f"{API}/user/info").mock(
+        return_value=Response(200, json=_two_households())
+    )
+    result = json.loads(await server.list_groups(household="Dacha"))
+    assert [g["id"] for g in result] == ["grp-2"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_unknown_household_is_an_error():
+    respx.get(f"{API}/user/info").mock(
+        return_value=Response(200, json=_two_households())
+    )
+    with pytest.raises(server.YandexIotError, match="unknown household"):
+        await server.list_devices(household="Nowhere")
 
 
 @pytest.mark.asyncio
@@ -219,3 +284,50 @@ async def test_invalid_device_id_rejected():
 async def test_power_cycle_validates_range():
     with pytest.raises(server.YandexIotError, match="off_seconds"):
         await server.power_cycle("dev-1", off_seconds=0)
+
+
+async def _call_tool(name, arguments):
+    """Call a tool through the MCP layer; return (is_error, text)."""
+    try:
+        result = await server.mcp.call_tool(name, arguments)
+    except ToolError as exc:  # mcp 1.x raises instead of is_error
+        return True, str(exc)
+    is_error = getattr(result, "is_error", None)
+    if is_error is None:
+        is_error = getattr(result, "isError", False)
+    return bool(is_error), repr(result)
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("household", [" ", "null", "none"])
+async def test_household_strings_are_not_coerced_through_mcp(household):
+    respx.get(f"{API}/user/info").mock(
+        return_value=Response(200, json=_two_households())
+    )
+    is_error, text = await _call_tool("list_devices", {"household": household})
+    assert is_error
+    assert "unknown household" in text
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_empty_household_through_mcp_lists_everything():
+    respx.get(f"{API}/user/info").mock(
+        return_value=Response(200, json=_two_households())
+    )
+    is_error, text = await _call_tool("list_devices", {"household": ""})
+    assert not is_error
+    assert "dev-1" in text and "dev-2" in text
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_ambiguous_household_name_requires_id():
+    info = _two_households()
+    info["households"][1]["name"] = "Home"
+    respx.get(f"{API}/user/info").mock(return_value=Response(200, json=info))
+    with pytest.raises(server.YandexIotError, match="ambiguous"):
+        await server.list_devices(household="Home")
+    by_id = json.loads(await server.list_devices(household="hh-2"))
+    assert [d["id"] for d in by_id] == ["dev-2"]
