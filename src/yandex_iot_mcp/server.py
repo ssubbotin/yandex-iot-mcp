@@ -156,6 +156,60 @@ async def _device_action(
     return results
 
 
+async def _group_action(
+    group_id: str, capability_type: str, instance: str, value: Any
+) -> list[dict]:
+    _check_id("group_id", group_id)
+    payload = await _request(
+        "POST",
+        f"/groups/{group_id}/actions",
+        {
+            "actions": [
+                {
+                    "type": capability_type,
+                    "state": {"instance": instance, "value": value},
+                }
+            ]
+        },
+    )
+    devices = payload.get("devices", [])
+    if not devices:
+        raise YandexIotError(
+            f"Group action not confirmed: no devices in the response "
+            f"for group {group_id}"
+        )
+    results = []
+    for device in devices:
+        # Count only a result for the action that was sent: same
+        # capability type and instance.
+        matching = [
+            c
+            for c in device.get("capabilities", [])
+            if c.get("type") == capability_type
+            and (c.get("state") or {}).get("instance") == instance
+        ]
+        state = (matching[0].get("state") or {}) if matching else {}
+        result = state.get("action_result", {})
+        results.append(
+            {
+                "device_id": device.get("id"),
+                "capability": capability_type,
+                "status": result.get("status"),
+                "error_code": result.get("error_code"),
+                "error": result.get("error_message")
+                or (None if matching else "no result for this action"),
+            }
+        )
+    failed = [r for r in results if r["status"] != "DONE"]
+    if failed:
+        done = len(results) - len(failed)
+        raise YandexIotError(
+            f"Group action completed on {done} of {len(results)} devices; "
+            f"failed: {json.dumps(failed)}"
+        )
+    return results
+
+
 @mcp.tool(annotations=READ_ONLY)
 async def list_devices() -> str:
     """List all Smart Home devices: IDs, names, rooms, capabilities, sensors.
@@ -189,6 +243,61 @@ async def list_groups() -> str:
     """List device groups (as configured in the Yandex Home app)."""
     info = await _request("GET", "/user/info")
     return json.dumps(info.get("groups", []), ensure_ascii=False, indent=2)
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_group(group_id: str) -> str:
+    """Get one group: its devices, capabilities and current state.
+
+    group_id: ID from list_groups.
+    """
+    _check_id("group_id", group_id)
+    group = await _request("GET", f"/groups/{group_id}")
+    return json.dumps(group, ensure_ascii=False, indent=2)
+
+
+@mcp.tool(annotations=DESTRUCTIVE)
+async def group_turn_on(group_id: str) -> str:
+    """Turn on every device of a group in one call (e.g. all chandelier lamps).
+
+    group_id: ID from list_groups; the group must have the on_off capability.
+    """
+    results = await _group_action(
+        group_id, "devices.capabilities.on_off", "on", True
+    )
+    return json.dumps(results, ensure_ascii=False)
+
+
+@mcp.tool(annotations=DESTRUCTIVE)
+async def group_turn_off(group_id: str) -> str:
+    """Turn off every device of a group in one call.
+
+    group_id: ID from list_groups; the group must have the on_off capability.
+    """
+    results = await _group_action(
+        group_id, "devices.capabilities.on_off", "on", False
+    )
+    return json.dumps(results, ensure_ascii=False)
+
+
+@mcp.tool(annotations=DESTRUCTIVE)
+async def group_action(
+    group_id: str, capability_type: str, instance: str, value: str
+) -> str:
+    """Send one capability action to every device of a group.
+
+    group_id: ID from list_groups.
+    capability_type, instance, value: as in device_action, e.g.
+    devices.capabilities.range / "brightness" / "50", or
+    devices.capabilities.range / "open" / "100" for curtains.
+    Only capabilities shared by the whole group (see get_group) apply.
+    """
+    try:
+        parsed = json.loads(value)
+    except ValueError as exc:
+        raise YandexIotError(f"value must be valid JSON: {exc}") from exc
+    results = await _group_action(group_id, capability_type, instance, parsed)
+    return json.dumps(results, ensure_ascii=False)
 
 
 @mcp.tool(annotations=MUTATING)

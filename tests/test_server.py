@@ -219,3 +219,168 @@ async def test_invalid_device_id_rejected():
 async def test_power_cycle_validates_range():
     with pytest.raises(server.YandexIotError, match="off_seconds"):
         await server.power_cycle("dev-1", off_seconds=0)
+
+
+def _group_action_payload(
+    statuses, capability="devices.capabilities.on_off", instance="on"
+):
+    return {
+        "status": "ok",
+        "devices": [
+            {
+                "id": f"dev-{i}",
+                "capabilities": [
+                    {
+                        "type": capability,
+                        "state": {
+                            "instance": instance,
+                            "action_result": {"status": status},
+                        },
+                    }
+                ],
+            }
+            for i, status in enumerate(statuses, 1)
+        ],
+    }
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_get_group():
+    route = respx.get(f"{API}/groups/grp-1").mock(
+        return_value=Response(
+            200, json={"status": "ok", "id": "grp-1", "state": "online"}
+        )
+    )
+    result = json.loads(await server.get_group("grp-1"))
+    assert route.called
+    assert result["state"] == "online"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_group_turn_on_sends_group_action():
+    route = respx.post(f"{API}/groups/grp-1/actions").mock(
+        return_value=Response(200, json=_group_action_payload(["DONE"] * 2))
+    )
+    result = json.loads(await server.group_turn_on("grp-1"))
+    body = json.loads(route.calls.last.request.content)
+    assert body == {
+        "actions": [
+            {
+                "type": "devices.capabilities.on_off",
+                "state": {"instance": "on", "value": True},
+            }
+        ]
+    }
+    assert [r["status"] for r in result] == ["DONE", "DONE"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_group_turn_off_sends_false():
+    route = respx.post(f"{API}/groups/grp-1/actions").mock(
+        return_value=Response(200, json=_group_action_payload(["DONE"]))
+    )
+    await server.group_turn_off("grp-1")
+    body = json.loads(route.calls.last.request.content)
+    assert body["actions"][0]["state"]["value"] is False
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_group_action_parses_json_value():
+    route = respx.post(f"{API}/groups/grp-1/actions").mock(
+        return_value=Response(
+            200,
+            json=_group_action_payload(
+                ["DONE"],
+                capability="devices.capabilities.range",
+                instance="brightness",
+            ),
+        )
+    )
+    await server.group_action(
+        "grp-1", "devices.capabilities.range", "brightness", "50"
+    )
+    body = json.loads(route.calls.last.request.content)
+    assert body["actions"][0] == {
+        "type": "devices.capabilities.range",
+        "state": {"instance": "brightness", "value": 50},
+    }
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_group_action_reports_partial_failure():
+    respx.post(f"{API}/groups/grp-1/actions").mock(
+        return_value=Response(
+            200, json=_group_action_payload(["DONE", "ERROR"])
+        )
+    )
+    with pytest.raises(server.YandexIotError, match="1 of 2 devices"):
+        await server.group_turn_on("grp-1")
+
+
+@pytest.mark.asyncio
+async def test_group_id_is_validated():
+    with pytest.raises(server.YandexIotError, match="invalid group_id"):
+        await server.group_turn_on("../devices")
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_group_action_without_devices_is_not_success():
+    respx.post(f"{API}/groups/grp-1/actions").mock(
+        return_value=Response(200, json={"status": "ok", "devices": []})
+    )
+    with pytest.raises(server.YandexIotError, match="not confirmed"):
+        await server.group_turn_off("grp-1")
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_group_action_device_without_result_is_not_success():
+    payload = _group_action_payload(["DONE", "DONE"])
+    payload["devices"][1]["capabilities"] = []
+    respx.post(f"{API}/groups/grp-1/actions").mock(
+        return_value=Response(200, json=payload)
+    )
+    with pytest.raises(server.YandexIotError, match="1 of 2 devices"):
+        await server.group_turn_off("grp-1")
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_group_action_result_must_match_requested_capability():
+    # The request changes brightness; the response only confirms on_off.
+    respx.post(f"{API}/groups/grp-1/actions").mock(
+        return_value=Response(200, json=_group_action_payload(["DONE"]))
+    )
+    with pytest.raises(server.YandexIotError, match="0 of 1 devices"):
+        await server.group_action(
+            "grp-1", "devices.capabilities.range", "brightness", "50"
+        )
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_group_action_result_must_match_requested_instance():
+    # Same capability type, different instance: not a confirmation.
+    respx.post(f"{API}/groups/grp-1/actions").mock(
+        return_value=Response(
+            200,
+            json=_group_action_payload(
+                ["DONE"],
+                capability="devices.capabilities.color_setting",
+                instance="hsv",
+            ),
+        )
+    )
+    with pytest.raises(server.YandexIotError, match="0 of 1 devices"):
+        await server.group_action(
+            "grp-1",
+            "devices.capabilities.color_setting",
+            "temperature_k",
+            "4500",
+        )

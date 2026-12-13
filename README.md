@@ -13,6 +13,9 @@ inspect and control devices connected to Yandex Smart Home / Alice.
 | `list_groups` | Device groups from the Yandex Home app |
 | `get_device` | Full state of one device, including online/offline |
 | `turn_on` / `turn_off` | On/off for sockets, lights, switches |
+| `get_group` | Devices, capabilities and state of one group |
+| `group_turn_on` / `group_turn_off` | On/off for a whole group in one call |
+| `group_action` | Any capability action for a whole group (brightness, curtains open…) |
 | `power_cycle` | Off → wait N seconds → on. Hard-reset gear plugged into a smart socket |
 | `device_action` | Any capability action (range, mode, toggle, color_setting…) |
 | `list_scenarios` / `run_scenario` | Inspect and trigger scenarios |
