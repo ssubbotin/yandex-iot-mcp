@@ -16,9 +16,16 @@ import re
 from typing import Annotated, Any
 
 import httpx
-from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 from pydantic import Field
+
+try:  # mcp >= 2: FastMCP was renamed to MCPServer
+    from mcp.server.mcpserver import Context, MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
+except ImportError:  # mcp 1.x
+    from mcp.server.fastmcp import Context
+    from mcp.server.fastmcp import FastMCP as MCPServer
+    from mcp.server.fastmcp.exceptions import ToolError
 
 API_BASE = "https://api.iot.yandex.net/v1.0"
 _ID_RE = re.compile(r"[A-Za-z0-9._-]+")
@@ -28,11 +35,15 @@ READ_ONLY = ToolAnnotations(readOnlyHint=True)
 MUTATING = ToolAnnotations(destructiveHint=False, idempotentHint=True)
 DESTRUCTIVE = ToolAnnotations(destructiveHint=True, idempotentHint=False)
 
-mcp = FastMCP("yandex-iot")
+mcp = MCPServer("yandex-iot")
 
 
-class YandexIotError(RuntimeError):
-    """Raised when the Yandex IoT API reports an error."""
+class YandexIotError(ToolError, RuntimeError):
+    """Raised when the Yandex IoT API reports an error.
+
+    A ToolError, so the message reaches the client: mcp 2.x hides the text
+    of any other exception raised by a tool.
+    """
 
 
 def _token() -> str:

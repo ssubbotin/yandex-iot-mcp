@@ -219,3 +219,16 @@ async def test_invalid_device_id_rejected():
 async def test_power_cycle_validates_range():
     with pytest.raises(server.YandexIotError, match="off_seconds"):
         await server.power_cycle("dev-1", off_seconds=0)
+
+
+@pytest.mark.asyncio
+async def test_error_message_reaches_the_client(monkeypatch):
+    monkeypatch.delenv("YANDEX_IOT_TOKEN")
+    try:
+        result = await server.mcp.call_tool("list_devices", {})
+    except server.ToolError as exc:  # mcp 1.x raises
+        text = str(exc)
+    else:  # mcp 2.x returns an error result
+        assert result.is_error
+        text = result.content[0].text
+    assert "YANDEX_IOT_TOKEN is not set" in text
