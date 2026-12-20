@@ -1,5 +1,8 @@
 # yandex-iot-mcp
 
+[![PyPI](https://img.shields.io/pypi/v/yandex-iot-mcp)](https://pypi.org/project/yandex-iot-mcp/)
+[![CI](https://github.com/ssubbotin/yandex-iot-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/ssubbotin/yandex-iot-mcp/actions/workflows/ci.yml)
+
 MCP ([Model Context Protocol](https://modelcontextprotocol.io)) server for the
 [Yandex Smart Home IoT API](https://yandex.ru/dev/dialogs/smart-home/) ([API reference](https://yandex.ru/dev/dialogs/smart-home/doc/en/concepts/platform-user-info)).
 Lets AI assistants (Claude Code, Claude Desktop, and any other MCP client)
@@ -31,6 +34,9 @@ inspect and control devices connected to Yandex Smart Home / Alice.
    in a browser, authorize, and copy `access_token` from the address bar.
 
 ## Usage
+
+The package is published on PyPI as
+[`yandex-iot-mcp`](https://pypi.org/project/yandex-iot-mcp/); `uvx` fetches it.
 
 ### Claude Code
 
