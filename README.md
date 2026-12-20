@@ -73,6 +73,27 @@ uv run pytest
 YANDEX_IOT_TOKEN=<token> uv run yandex-iot-mcp
 ```
 
+The checks CI runs on every pull request:
+
+```bash
+uv run --only-group lint ruff check .         # lint, including the Bandit security rules
+uv run --only-group lint zizmor .github/workflows
+```
+
+CI also audits the locked and the freshly resolved dependencies with
+`pip-audit`, and runs the tests weekly against the newest releases.
+
+### Releasing
+
+Bump `version` in `pyproject.toml`, commit, then push a matching tag:
+
+```bash
+git tag v0.2.1 && git push origin v0.2.1
+```
+
+The `Release` workflow tests, builds and publishes to PyPI through
+Trusted Publishing (no API token), then creates the GitHub release.
+
 ## License
 
 MIT
