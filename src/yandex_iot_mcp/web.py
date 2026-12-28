@@ -386,15 +386,20 @@ async def request(
     return await _session.request(method, url, body, params, headers)
 
 
+async def homes() -> list[dict]:
+    """All homes: "all" has the devices and groups, "rooms" non-empty rooms."""
+    payload = await request("GET", "/m/v3/user/devices")
+    return payload.get("households") or []
+
+
 async def home_items() -> list[dict]:
     """Devices and groups of all homes, with the home's ID and name added."""
-    payload = await request("GET", "/m/v3/user/devices")
     return [
         {
             **item,
             "household_id": home.get("id"),
             "household_name": home.get("name"),
         }
-        for home in payload.get("households") or []
+        for home in await homes()
         for item in home.get("all") or []
     ]

@@ -473,6 +473,7 @@ async def run_scenario(scenario_id: str) -> str:
 
 # Importing a module registers its tools.
 from . import alarms as alarms  # noqa: E402
+from . import home as home  # noqa: E402
 from . import scenarios as scenarios  # noqa: E402
 
 
