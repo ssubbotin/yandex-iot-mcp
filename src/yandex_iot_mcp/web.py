@@ -384,3 +384,17 @@ async def request(
         _session = WebSession(account["x_token"])
     url = f"{QUASAR}{path}" if path.startswith("/") else path
     return await _session.request(method, url, body, params, headers)
+
+
+async def home_items() -> list[dict]:
+    """Devices and groups of all homes, with the home's ID and name added."""
+    payload = await request("GET", "/m/v3/user/devices")
+    return [
+        {
+            **item,
+            "household_id": home.get("id"),
+            "household_name": home.get("name"),
+        }
+        for home in payload.get("households") or []
+        for item in home.get("all") or []
+    ]

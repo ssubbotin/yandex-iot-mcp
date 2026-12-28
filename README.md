@@ -26,9 +26,9 @@ inspect and control devices connected to Yandex Smart Home / Alice.
 
 ### Tools of the web API
 
-The official API can only list and run scenarios. These tools use the API of
-the [yandex.ru/iot](https://yandex.ru/iot) page and need an
-[account login](#account-login-optional) in addition to the OAuth token.
+The official API can only list and run scenarios and knows no alarms. These
+tools use the API of the [yandex.ru/iot](https://yandex.ru/iot) page and need
+an [account login](#account-login-optional) in addition to the OAuth token.
 
 | Tool | Description |
 | --- | --- |
@@ -40,9 +40,10 @@ the [yandex.ru/iot](https://yandex.ru/iot) page and need an
 | `create_scenario` / `update_scenario` / `delete_scenario` | Edit scenarios; `dry_run` only validates |
 | `list_scenario_launches` / `cancel_scenario_launch` | The nearest planned launch of each scenario; an edit brings a cancelled one back |
 | `get_scenario_history` | Past launches and their details |
+| `list_alarms` / `create_alarm` / `update_alarm` / `delete_alarm` | Alarm clocks of Yandex Stations, weekly or for one date |
 
-Times are local. The time zone is the `timezone` argument, else the
-`YANDEX_IOT_TIMEZONE` variable (e.g. `Europe/Moscow`), else the zone of the
+Times are local. For scenarios, the time zone is the `timezone` argument, else
+the `YANDEX_IOT_TIMEZONE` variable (e.g. `Europe/Moscow`), else the zone of the
 computer. Yandex stores a weekly schedule in UTC, so in a zone with daylight
 saving time it moves by an hour when the clocks change.
 
