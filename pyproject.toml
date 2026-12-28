@@ -20,13 +20,15 @@ classifiers = [
 dependencies = [
     "mcp>=1.21.2",
     "httpx>=0.27",
+    "segno>=1.6",  # QR code of the login command; pure Python, no dependencies
+    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.urls]
 Homepage = "https://github.com/ssubbotin/yandex-iot-mcp"
 
 [project.scripts]
-yandex-iot-mcp = "yandex_iot_mcp.server:main"
+yandex-iot-mcp = "yandex_iot_mcp.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/yandex_iot_mcp"]

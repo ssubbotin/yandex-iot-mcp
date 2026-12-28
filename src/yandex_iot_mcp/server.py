@@ -4,7 +4,9 @@ Wraps https://api.iot.yandex.net/v1.0 with MCP tools so that AI assistants
 can inspect and control devices in a user's Yandex Smart Home.
 
 Authentication: set the YANDEX_IOT_TOKEN environment variable to an OAuth
-token that has the ``iot:view`` and ``iot:control`` scopes.
+token that has the ``iot:view`` and ``iot:control`` scopes. The tools that
+this API has no methods for live in their own modules and use the web API
+(see web.py), which needs ``yandex-iot-mcp login`` instead.
 """
 
 from __future__ import annotations
@@ -16,34 +18,20 @@ import re
 from typing import Annotated, Any
 
 import httpx
-from mcp.types import ToolAnnotations
 from pydantic import Field
 
-try:  # mcp >= 2: FastMCP was renamed to MCPServer
-    from mcp.server.mcpserver import Context, MCPServer
-    from mcp.server.mcpserver.exceptions import ToolError
-except ImportError:  # mcp 1.x
-    from mcp.server.fastmcp import Context
-    from mcp.server.fastmcp import FastMCP as MCPServer
-    from mcp.server.fastmcp.exceptions import ToolError
+from ._app import (
+    DESTRUCTIVE,
+    MUTATING,
+    READ_ONLY,
+    Context,
+    YandexIotError,
+    mcp,
+)
+from ._app import check_id as _check_id
 
 API_BASE = "https://api.iot.yandex.net/v1.0"
-_ID_RE = re.compile(r"[A-Za-z0-9._-]+")
 _TOKEN_RE = re.compile(r"[\x21-\x7e]+")
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
-MUTATING = ToolAnnotations(destructiveHint=False, idempotentHint=True)
-DESTRUCTIVE = ToolAnnotations(destructiveHint=True, idempotentHint=False)
-
-mcp = MCPServer("yandex-iot")
-
-
-class YandexIotError(ToolError, RuntimeError):
-    """Raised when the Yandex IoT API reports an error.
-
-    A ToolError, so the message reaches the client: mcp 2.x hides the text
-    of any other exception raised by a tool.
-    """
 
 
 def _token() -> str:
@@ -60,12 +48,6 @@ def _token() -> str:
             "characters; check that the token was copied correctly."
         )
     return token
-
-
-def _check_id(kind: str, value: str) -> str:
-    if not value or not _ID_RE.fullmatch(value):
-        raise YandexIotError(f"invalid {kind}: {value!r}")
-    return value
 
 
 def _household_filter(
@@ -487,6 +469,10 @@ async def run_scenario(scenario_id: str) -> str:
     _check_id("scenario_id", scenario_id)
     payload = await _request("POST", f"/scenarios/{scenario_id}/actions")
     return json.dumps(payload, ensure_ascii=False)
+
+
+# Importing a module registers its tools.
+from . import scenarios as scenarios  # noqa: E402
 
 
 def main() -> None:
